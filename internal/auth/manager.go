@@ -28,22 +28,10 @@ import (
 var (
 	ErrAlreadyInitialized = errors.New("already initialized")
 	ErrInvalidCredentials = errors.New("invalid username or password")
-	ErrMFARequired        = errors.New("mfa required")
 	ErrRateLimited        = errors.New("too many login attempts")
 	ErrWeakPassword       = errors.New("password must be at least 8 characters")
 	ErrUsernameRequired   = errors.New("username required")
 )
-
-// DeviceActionRequired is returned by Login when the device policy requires
-// the admin to authorize the new device before a session is issued.
-type DeviceActionRequired struct{ Decision DeviceDecision }
-
-func (e *DeviceActionRequired) Error() string {
-	if e.Decision.Status == "denied" {
-		return "device not allowed by policy"
-	}
-	return "device approval required"
-}
 
 // User is the public representation of the single admin account.
 type User struct {
@@ -107,7 +95,9 @@ type InitResult struct {
 }
 
 // Init creates the single admin account. It is a no-op once initialized.
-func (s *Service) Init(ctx context.Context, username, password, deviceName, policy, ua, ip, clientKey string) (InitResult, error) {
+// The policy argument is accepted for compatibility with older clients but
+// ignored: every device is authorized on first use.
+func (s *Service) Init(ctx context.Context, username, password, deviceName, _ string, ua, ip, clientKey string) (InitResult, error) {
 	var res InitResult
 	if s.IsInitialized(ctx) {
 		return res, ErrAlreadyInitialized
@@ -146,18 +136,12 @@ func (s *Service) Init(ctx context.Context, username, password, deviceName, poli
 		if _, err := tx.ExecContext(ctx, `UPDATE settings SET value='true' WHERE key='initialized'`); err != nil {
 			return err
 		}
-		if policy != "" {
-			if _, err := tx.ExecContext(ctx, `UPDATE settings SET value=? WHERE key='device_policy'`, policy); err != nil {
-				return err
-			}
-		}
 		return nil
 	})
 	if err != nil {
 		return res, err
 	}
-	// The first device is always authorized so the admin cannot lock themselves out.
-	dev, _, err := s.RegisterDevice(ctx, u.ID, deviceName, ua, ip, "open", clientKey)
+	dev, err := s.RegisterDevice(ctx, u.ID, deviceName, ua, ip, clientKey)
 	if err != nil {
 		return res, err
 	}
@@ -174,18 +158,15 @@ func (s *Service) Init(ctx context.Context, username, password, deviceName, poli
 }
 
 type LoginResult struct {
-	Token        string `json:"token,omitempty"`
-	User         User   `json:"user"`
-	Device       Device `json:"device"`
-	MFARequired  string `json:"mfaRequired,omitempty"`
-	NeedApproval bool   `json:"needApproval,omitempty"`
-	RequestID    string `json:"deviceRequestId,omitempty"`
-	Code         string `json:"code,omitempty"`
-	MFAToken     string `json:"mfaToken,omitempty"`
+	Token    string `json:"token,omitempty"`
+	User     User   `json:"user"`
+	Device   Device `json:"device"`
+	MFAToken string `json:"mfaToken,omitempty"`
 }
 
-// Login authenticates by username/password, enforcing TOTP and device policy.
-func (s *Service) Login(ctx context.Context, username, password, totpCode, deviceName, ua, ip string, ttlDays int, clientKey string) (LoginResult, error) {
+// Login authenticates by username/password only. Secondary verification
+// (TOTP/passkey) gates the admin UI, not entry to the app.
+func (s *Service) Login(ctx context.Context, username, password, deviceName, ua, ip string, ttlDays int, clientKey string) (LoginResult, error) {
 	var res LoginResult
 	key := ip + "|" + strings.ToLower(username)
 	if !s.limiter.Allow(key) {
@@ -205,31 +186,11 @@ func (s *Service) Login(ctx context.Context, username, password, totpCode, devic
 	u.HasTOTP = totpSecret != nil && *totpSecret != ""
 	u.HasPasskey = s.HasPasskey(ctx, id)
 
-	if u.HasTOTP {
-		if totpCode == "" {
-			res.User, res.MFARequired = u, "totp"
-			return res, nil
-		}
-		if err := s.TOTPVerify(ctx, id, totpCode); err != nil {
-			s.limiter.Fail(key)
-			s.audit.Log(ctx, "auth.mfa_failed", "TOTP 验证失败: "+username, ip, "")
-			return res, ErrMFARequired
-		}
-	}
-
-	policy := s.Setting(ctx, "device_policy")
-	dev, decision, err := s.RegisterDevice(ctx, id, deviceName, ua, ip, policy, clientKey)
+	dev, err := s.RegisterDevice(ctx, id, deviceName, ua, ip, clientKey)
 	if err != nil {
 		return res, err
 	}
 	res.User, res.Device = u, dev
-	if decision.Status != "allowed" {
-		res.NeedApproval = true
-		res.RequestID = decision.RequestID
-		res.Code = decision.Code
-		s.audit.Log(ctx, "auth.device_pending", "新设备等待授权: "+dev.Name, ip, dev.ID)
-		return res, &DeviceActionRequired{Decision: decision}
-	}
 	s.limiter.Reset(key)
 	token, err := s.CreateSession(ctx, id, dev.ID, s.ttlFor(ctx, ttlDays))
 	if err != nil {
@@ -245,8 +206,7 @@ func (s *Service) Login(ctx context.Context, username, password, totpCode, devic
 	return res, nil
 }
 
-// LoginWithDevice finalizes a login after device approval by issuing a session
-// to the (now authorized) device.
+// LoginWithDevice issues a session to an already authorized device.
 func (s *Service) LoginWithDevice(ctx context.Context, userID, deviceID string, ttlDays int) (string, error) {
 	var authorized int
 	var revoked sql.NullString
@@ -323,7 +283,7 @@ func (s *Service) Settings(ctx context.Context) (map[string]string, error) {
 var mutableSettings = map[string]bool{
 	"retention_days": true, "recycle_days": true, "max_upload_size": true,
 	"upload_concurrency": true, "chunk_size": true, "storage_warning_percent": true,
-	"device_policy": true, "link_preview_enabled": true, "language": true,
+	"link_preview_enabled": true, "language": true,
 	"session_ttl_days": true, "login_attempt_limit": true,
 	"notify_new_device": true, "notify_upload_done": true, "notify_upload_failed": true,
 	"notify_low_storage": true, "notify_expiring": true,

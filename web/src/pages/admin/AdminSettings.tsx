@@ -4,7 +4,7 @@ import { authApi } from '../../api/auth';
 import { devicesApi } from '../../api/devices';
 import { settingsApi } from '../../api/settings';
 import { errorMessage } from '../../api/client';
-import type { Device, DeviceRequest, DevicePolicy, Settings, TotpSetup } from '../../api/types';
+import type { Device, Settings, TotpSetup } from '../../api/types';
 import { useAdminSettings } from '../../store/adminSettings';
 import { useAuthStore } from '../../store/auth';
 import { useUploadsStore } from '../../store/uploads';
@@ -156,16 +156,12 @@ export function DevicesAdmin() {
   const { t, i18n } = useTranslation();
   const toast = useUiStore((s) => s.toast);
   const [devices, setDevices] = useState<Device[]>([]);
-  const [requests, setRequests] = useState<DeviceRequest[]>([]);
-  const [code, setCode] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState('');
 
   const load = async () => {
     try {
-      const [d, r] = await Promise.all([devicesApi.list(), devicesApi.requests()]);
-      setDevices(d);
-      setRequests(r);
+      setDevices(await devicesApi.list());
     } catch (e) {
       toast(errorMessage(e), 'error');
     }
@@ -211,26 +207,6 @@ export function DevicesAdmin() {
           ))}
         </ul>
       </Card>
-      <Card title={t('admin.pendingRequests')}>
-        {requests.length === 0 ? <p className="text-sm text-slate-400">{t('admin.noRequests')}</p> : (
-          <ul className="flex flex-col gap-2">
-            {requests.map((request) => (
-              <li key={request.id} className="flex items-center gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{request.name}</p>
-                  <p className="text-xs text-slate-400">{request.type} · {request.ip} · {request.code}</p>
-                </div>
-                <Button variant="primary" onClick={() => void act(() => devicesApi.approve(request.id))}>{t('admin.approve')}</Button>
-                <Button variant="ghost" onClick={() => void act(() => devicesApi.reject(request.id))}>{t('admin.reject')}</Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="flex gap-2">
-          <TextInput value={code} onChange={(e) => setCode(e.target.value)} placeholder={t('admin.oneTimeCode')} />
-          <Button variant="secondary" disabled={!code.trim()} onClick={() => void act(() => devicesApi.approveByCode(code.trim()))}>{t('admin.authorize')}</Button>
-        </div>
-      </Card>
     </div>
   );
 }
@@ -242,14 +218,7 @@ export function LoginPolicySettings() {
   useEffect(() => setDraft({}), [values]);
   const field = (key: string, value: string | number) => setDraft((d) => ({ ...d, [key]: value }));
   return (
-    <Card title={t('admin.loginPolicy')} description={t('admin.policyNote')}>
-      <Field label={t('admin.devicePolicy')}>
-        <select className={inputClass} value={String(draft.devicePolicy ?? values.devicePolicy ?? 'approval')} onChange={(e) => field('devicePolicy', e.target.value as DevicePolicy)}>
-          <option value="open">{t('admin.policyOpen')}</option>
-          <option value="whitelist">{t('admin.policyWhitelist')}</option>
-          <option value="approval">{t('admin.policyApproval')}</option>
-        </select>
-      </Field>
+    <Card title={t('admin.loginPolicy')}>
       <Field label={t('admin.sessionDuration')}>
         <TextInput type="number" min={0} value={String(draft.sessionDuration ?? num(values, 'sessionDuration', 30))} onChange={(e) => field('sessionDuration', Number(e.target.value))} />
       </Field>

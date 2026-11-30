@@ -242,14 +242,12 @@ export interface InitRequest {
   username: string;
   password: string;
   deviceName?: string;
-  policy?: DevicePolicy;
 }
 
 export interface LoginRequest {
   username: string;
   password: string;
   deviceName?: string;
-  totp?: string;
   /** Per-login session lifetime: positive = days, negative = forever, 0 = default. */
   ttlDays?: number;
 }
@@ -260,7 +258,6 @@ export interface LoginResponse {
   token?: string;
   user: User;
   device: Device;
-  mfaRequired?: MfaType;
   /** Bootstrap admin grant, issued only until a second factor is enrolled. */
   mfaToken?: string;
 }

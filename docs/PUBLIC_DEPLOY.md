@@ -6,7 +6,7 @@ Private Drop 首先是为局域网设计的个人中转站。公网访问是**�
 浏览器 --HTTPS--> Cloudflare 边缘（Access 身份认证）--Cloudflare Tunnel--> NAS 上的 private-drop:8080
 ```
 
-**核心原则：应用自身的身份验证独立且强制。** Cloudflare Access 只是边缘的第一道门，不能替代应用登录；即使 Access 被绕过、被配置为 bypass、或令牌泄露，攻击者仍必须知道应用账号密码（建议再叠加 TOTP/Passkey 与管理界面二次验证）才能读取或修改数据。[taskbook.md 3.2](../taskbook.md) 与 [SECURITY.md](SECURITY.md) 均要求这一点。
+**核心原则：应用自身的身份验证独立且强制。** Cloudflare Access 只是边缘的第一道门，不能替代应用登录；即使 Access 被绕过、被配置为 bypass、或令牌泄露，攻击者仍必须知道应用账号密码才能读取或修改数据。TOTP/Passkey 只保护管理界面（进入管理界面时要求二次验证），**不参与日常登录**；建议仍启用它以保护设置与设备管理。[taskbook.md 3.2](../taskbook.md) 与 [SECURITY.md](SECURITY.md) 均要求这一点。
 
 ## 1. 部署顺序（强烈建议）
 
@@ -39,7 +39,7 @@ Private Drop 首先是为局域网设计的个人中转站。公网访问是**�
 ## 5. 上线检查清单
 
 - [ ] 局域网初始化已完成，初始化入口确认关闭
-- [ ] 应用已启用密码 + TOTP 或 Passkey，管理界面二次验证已开启
+- [ ] 应用密码可用；已启用 TOTP 或 Passkey 用于管理界面二次验证
 - [ ] Access 策略仅放行本人邮箱/IdP，其他人为 deny
 - [ ] 未登录访客无法看到任何消息/附件；复制的站内链接仍需登录
 - [ ] 上传一个接近分片大小的文件，验证 413 / 超时行为可接受

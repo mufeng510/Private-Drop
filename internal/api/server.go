@@ -306,10 +306,14 @@ func (s *Server) routes() {
 	m.Handle("POST /api/auth/logout", wrap(s.authLogout))
 	m.Handle("GET /api/auth/me", wrap(s.authMe))
 	m.Handle("POST /api/auth/refresh", wrap(s.authRefresh))
-	m.Handle("POST /api/auth/totp/setup", wrap(s.totpSetup))
-	m.Handle("POST /api/auth/totp/enable", wrap(s.totpEnable))
-	m.Handle("POST /api/auth/passkey/register/begin", wrap(s.passkeyRegisterBegin))
-	m.Handle("POST /api/auth/passkey/register/finish", wrap(s.passkeyRegisterFinish))
+	// Enrolling or replacing a second factor is an admin action. Without the
+	// MFA gate, a password-only login could overwrite TOTP or add an attacker's
+	// passkey and then mint its own admin grant (bootstrap tokens are accepted
+	// here too, so a fresh install can still enroll its first factor).
+	m.Handle("POST /api/auth/totp/setup", wrapMFA(s.totpSetup))
+	m.Handle("POST /api/auth/totp/enable", wrapMFA(s.totpEnable))
+	m.Handle("POST /api/auth/passkey/register/begin", wrapMFA(s.passkeyRegisterBegin))
+	m.Handle("POST /api/auth/passkey/register/finish", wrapMFA(s.passkeyRegisterFinish))
 	m.Handle("POST /api/auth/mfa/verify", wrap(s.mfaVerify))
 
 	// Devices. Administration requires secondary verification; one-time-code
@@ -372,12 +376,14 @@ func (s *Server) routes() {
 	m.Handle("GET /api/settings/security", wrapMFA(s.securitySettings))
 	m.Handle("POST /api/settings/password", wrapMFA(s.changePassword))
 
-	// Logs / audit / storage / system.
-	m.Handle("GET /api/logs", wrap(s.logs))
-	m.Handle("GET /api/audit", wrap(s.auditList))
-	m.Handle("GET /api/storage/stats", wrap(s.storageStats))
-	m.Handle("GET /api/system/info", wrap(s.systemInfo))
-	m.Handle("GET /api/system/diagnose", wrap(s.diagnose))
+	// Logs / audit / storage / system are admin-only views: gate them with MFA
+	// just like settings and device management. The frontend already sends the
+	// X-MFA-Token header for every one of these calls.
+	m.Handle("GET /api/logs", wrapMFA(s.logs))
+	m.Handle("GET /api/audit", wrapMFA(s.auditList))
+	m.Handle("GET /api/storage/stats", wrapMFA(s.storageStats))
+	m.Handle("GET /api/system/info", wrapMFA(s.systemInfo))
+	m.Handle("GET /api/system/diagnose", wrapMFA(s.diagnose))
 
 	// Link preview + websocket.
 	m.Handle("POST /api/link-preview", wrap(s.linkPreview))

@@ -54,57 +54,62 @@ func TestInitOnceAndLogin(t *testing.T) {
 		t.Fatalf("authenticate: %+v err=%v", p, err)
 	}
 
-	login, err := svc.Login(ctx, "admin", "strongpassword", "", "New iPhone", "Mozilla/5.0 (iPhone)", "127.0.0.1", 0, "")
+	login, err := svc.Login(ctx, "admin", "strongpassword", "New iPhone", "Mozilla/5.0 (iPhone)", "127.0.0.1", 0, "")
 	if err != nil {
 		t.Fatalf("login: %v", err)
 	}
 	if login.Token == "" || login.Device.Type != "mobile" {
 		t.Fatalf("login result invalid: %+v", login)
 	}
-	if _, err := svc.Login(ctx, "admin", "bad", "", "", "", "127.0.0.1", 0, ""); err == nil {
+	if _, err := svc.Login(ctx, "admin", "bad", "", "", "127.0.0.1", 0, ""); err == nil {
 		t.Fatal("bad password should fail")
 	}
 }
 
-func TestDeviceAuthorizationPolicies(t *testing.T) {
+func TestNewDevicesAreAutomaticallyAuthorized(t *testing.T) {
 	ctx := context.Background()
 	svc := newService(t)
-	init, err := svc.Init(ctx, "admin", "strongpassword", "Main PC", "", "", "127.0.0.1", "")
+	// An old client may still send policy="approval"; Init accepts but ignores it.
+	init, err := svc.Init(ctx, "admin", "strongpassword", "Main PC", "approval", "", "127.0.0.1", "")
 	if err != nil {
 		t.Fatalf("init: %v", err)
 	}
+	if got := svc.Setting(ctx, "device_policy"); got != "open" {
+		t.Fatalf("init must not change device_policy: got %q", got)
+	}
 
-	// Approval mode: new device requires an explicit approval.
-	d, decision, err := svc.RegisterDevice(ctx, init.User.ID, "New Phone", "Mozilla/5.0 (iPhone)", "10.0.0.5", "approval", "")
+	// A brand new device gets a session straight from password login: no
+	// approval step, no pending request, and still a bootstrap MFA grant.
+	login, err := svc.Login(ctx, "admin", "strongpassword", "New Phone", "Mozilla/5.0 (iPhone)", "10.0.0.5", 0, "new-device-key")
 	if err != nil {
-		t.Fatalf("register: %v", err)
+		t.Fatalf("login: %v", err)
 	}
-	if decision.Status != "pending" || decision.Code == "" || d.Authorized {
-		t.Fatalf("approval policy not applied: %+v %+v", decision, d)
+	if login.Token == "" || !login.Device.Authorized || login.MFAToken == "" {
+		t.Fatalf("new device login should be authorized with a session: %+v", login)
 	}
-	if _, err := svc.LoginWithDevice(ctx, init.User.ID, d.ID, 0); err == nil {
-		t.Fatal("unauthorized device should not get a session")
+	p, err := svc.Authenticate(ctx, login.Token)
+	if err != nil || p.DeviceID != login.Device.ID {
+		t.Fatalf("session from new device should authenticate: %+v err=%v", p, err)
 	}
-	approved, err := svc.ApproveByCode(ctx, decision.Code, "127.0.0.1")
-	if err != nil || !approved.Authorized {
-		t.Fatalf("approve by code: %+v err=%v", approved, err)
-	}
-	token, err := svc.LoginWithDevice(ctx, init.User.ID, d.ID, 0)
-	if err != nil || token == "" {
-		t.Fatalf("session after approval: %v", err)
+	reqs, err := svc.ListRequests(ctx)
+	if err != nil || len(reqs) != 0 {
+		t.Fatalf("no approval requests should be created: %+v err=%v", reqs, err)
 	}
 
-	// Whitelist mode: brand new device is denied.
-	_, decision2, err := svc.RegisterDevice(ctx, init.User.ID, "Unknown", "", "10.0.0.9", "whitelist", "")
-	if err != nil || decision2.Status != "denied" {
-		t.Fatalf("whitelist policy not applied: %+v err=%v", decision2, err)
+	// Device registration itself also authorizes immediately.
+	d, err := svc.RegisterDevice(ctx, init.User.ID, "Unknown", "", "10.0.0.9", "another-key")
+	if err != nil || !d.Authorized {
+		t.Fatalf("registered device should be authorized: %+v err=%v", d, err)
+	}
+	if _, err := svc.LoginWithDevice(ctx, init.User.ID, d.ID, 0); err != nil {
+		t.Fatalf("LoginWithDevice should still work: %v", err)
 	}
 
 	// Revoking a device invalidates its sessions.
-	if err := svc.RevokeDevice(ctx, init.User.ID, d.ID, "127.0.0.1"); err != nil {
+	if err := svc.RevokeDevice(ctx, init.User.ID, login.Device.ID, "127.0.0.1"); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
-	if _, err := svc.Authenticate(ctx, token); err == nil {
+	if _, err := svc.Authenticate(ctx, login.Token); err == nil {
 		t.Fatal("session should be invalid after device revocation")
 	}
 }

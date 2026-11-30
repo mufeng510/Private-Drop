@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { api, ensureAdmin, injectSession } from './helpers';
+import { api, ensureAdmin, injectSession, setReadyMfa } from './helpers';
 
 test('registers a passkey with a virtual authenticator and logs in with it', async ({ browser }) => {
   const admin = await ensureAdmin();
@@ -29,6 +29,15 @@ test('registers a passkey with a virtual authenticator and logs in with it', asy
     const user = me.user as { hasPasskey?: boolean } | undefined;
     return Boolean(user?.hasPasskey);
   }).toBe(true);
+
+  // Enrolling a factor revokes the old grant and the UI immediately re-verifies
+  // with the new passkey. Track that fresh grant so later specs can still reach
+  // the MFA-gated enrollment and admin-data endpoints.
+  await expect.poll(async () =>
+    page.evaluate(() => localStorage.getItem('pd.mfaToken'))
+  ).not.toBe(admin.mfaToken);
+  const freshMfa = await page.evaluate(() => localStorage.getItem('pd.mfaToken'));
+  if (freshMfa) setReadyMfa(freshMfa);
 
   // Log out in-browser, then sign in using only the passkey.
   await page.evaluate(() => {

@@ -33,13 +33,6 @@ type DeviceRequest struct {
 	CreatedAt string `json:"createdAt"`
 }
 
-// DeviceDecision describes the outcome of registering a device during login.
-type DeviceDecision struct {
-	Status    string // "allowed", "pending", "denied"
-	RequestID string
-	Code      string
-}
-
 var (
 	ErrDeviceNotFound  = errors.New("device not found")
 	ErrRequestNotFound = errors.New("device request not found")
@@ -80,11 +73,11 @@ func deriveDeviceName(requested, ua, typ string) string {
 	return brand + " " + loc
 }
 
-// RegisterDevice finds or creates a device and applies the configured policy.
-// clientKey is a stable secret generated and stored by the client. Device identity
-// is based on it (not on the user-editable display name), so knowing a password
-// and a device's name is not enough to skip approval/whitelist policies.
-func (s *Service) RegisterDevice(ctx context.Context, userID, requestedName, ua, ip, policy, clientKey string) (Device, DeviceDecision, error) {
+// RegisterDevice finds or creates a device. Every device is authorized on
+// first use: password login alone is enough, and no approval request is
+// created. clientKey is a stable secret generated and stored by the client and
+// is used (rather than the user-editable display name) to recognize a device.
+func (s *Service) RegisterDevice(ctx context.Context, userID, requestedName, ua, ip, clientKey string) (Device, error) {
 	typ := DetectDeviceType(ua)
 	name := deriveDeviceName(requestedName, ua, typ)
 	now := util.Now()
@@ -108,69 +101,25 @@ func (s *Service) RegisterDevice(ctx context.Context, userID, requestedName, ua,
 		// Known device: refresh activity. Revocation is handled at auth time.
 		_, _ = s.db.ExecContext(ctx, `UPDATE devices SET last_active=?, ip=? WHERE id=?`, now, ip, dev.ID)
 		dev.LastActive, dev.IP = now, ip
-		return dev, DeviceDecision{Status: "allowed"}, nil
+		return dev, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return Device{}, DeviceDecision{}, err
+		return Device{}, err
 	}
 
-	// New device.
+	// New device: authorize it immediately.
 	dev = Device{
 		ID: util.NewID(), Name: name, Type: typ, IP: ip,
-		CreatedAt: now, LastActive: now,
+		CreatedAt: now, LastActive: now, Authorized: true,
 	}
-	decision := DeviceDecision{Status: "allowed"}
-	switch policy {
-	case "approval":
-		dev.Authorized = false
-		decision.Status = "pending"
-	case "whitelist":
-		dev.Authorized = false
-		decision.Status = "denied"
-	default: // open or unknown
-		dev.Authorized = true
-	}
-
-	code := ""
-	if decision.Status != "allowed" {
-		code = strings.ToUpper(util.RandomToken()[:8])
-	}
-
-	err = s.db.WithTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `
-            INSERT INTO devices(id,user_id,name,type,ip,user_agent,client_key,created_at,last_active,authorized)
-            VALUES(?,?,?,?,?,?,?,?,?,?)`,
-			dev.ID, userID, dev.Name, dev.Type, dev.IP, ua, clientKey, dev.CreatedAt, dev.LastActive, db.IntBool(dev.Authorized)); err != nil {
-			return err
-		}
-		if decision.Status != "allowed" {
-			decision.RequestID = util.NewID()
-			if _, err := tx.ExecContext(ctx, `
-                INSERT INTO device_requests(id,device_id,name,type,ip,device_info,code,status,created_at)
-                VALUES(?,?,?,?,?,?,?,'pending',?)`,
-				decision.RequestID, dev.ID, dev.Name, dev.Type, dev.IP, ua, code, now); err != nil {
-				return err
-			}
-			decision.Code = code
-		}
-		return nil
-	})
+	_, err = s.db.ExecContext(ctx, `
+        INSERT INTO devices(id,user_id,name,type,ip,user_agent,client_key,created_at,last_active,authorized)
+        VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		dev.ID, userID, dev.Name, dev.Type, dev.IP, ua, clientKey, dev.CreatedAt, dev.LastActive, db.IntBool(dev.Authorized))
 	if err != nil {
-		return Device{}, DeviceDecision{}, err
+		return Device{}, err
 	}
-	if decision.Status != "allowed" {
-		s.events.Publish("device.new", map[string]any{
-			"id": dev.ID, "name": dev.Name, "type": dev.Type,
-			"requestId": decision.RequestID,
-		})
-		if !strings.EqualFold(strings.TrimSpace(s.Setting(ctx, "notify_new_device")), "false") {
-			s.notify.Create(ctx, "device_request", map[string]any{
-				"deviceId": dev.ID, "name": dev.Name, "requestId": decision.RequestID,
-			})
-		}
-		s.audit.Log(ctx, "device.request", "新设备请求授权: "+dev.Name, ip, dev.ID)
-	}
-	return dev, decision, nil
+	return dev, nil
 }
 
 func scanDevice(row interface{ Scan(...any) error }) (Device, error) {

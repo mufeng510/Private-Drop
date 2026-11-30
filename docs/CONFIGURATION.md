@@ -34,12 +34,13 @@
 | `upload_concurrency` | 3 | 上传限制 | 上传并发数（服务端与客户端均执行）。 |
 | `chunk_size` | 1048576（1 MB） | 上传限制 | 分片大小。 |
 | `storage_warning_percent` | 90 | 存储空间警戒 | 磁盘占用警戒百分比；仅提醒，不自动删除、不禁止上传。 |
-| `device_policy` | `open` | 登录策略 | `open` / `whitelist` / `approval`。 |
 | `session_ttl_days` | 30 | 登录策略 | 默认会话天数；登录页也可按次选择。 |
 | `login_attempt_limit` | 5 | 登录策略 | 登录失败限流阈值。 |
 | `link_preview_enabled` | true | 链接解析 | 是否在消息创建时自动解析链接（含严格 SSRF 防护）。 |
 | `language` | zh | 语言与主题 | 服务端默认语言；浏览器端可切换中英文。 |
-| `notify_new_device` / `notify_upload_done` / `notify_upload_failed` / `notify_low_storage` / `notify_expiring` | true | 通知设置 | 各类通知开关。 |
+| `notify_new_device` / `notify_upload_done` / `notify_upload_failed` / `notify_low_storage` / `notify_expiring` | true | 通知设置 | 各类通知开关；`notify_new_device` 保留兼容，因新设备审批取消已不再触发。 |
+
+> 登录策略变更：登录只需密码，不再有设备审批/白名单，`device_policy` 设置已移除（旧数据库中的键保留但不再生效）。TOTP/Passkey 仅用于管理界面二次验证。
 
 修改方式：进入管理界面（需二次验证）→ 对应分区 → 保存。所有设置实时通过 WebSocket `settings.changed` 广播到其他设备。
 

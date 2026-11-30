@@ -2,7 +2,7 @@
 
 前后端以此为准。所有响应 JSON（除流式下载/WS）。所有需鉴权接口在 Header 携带 `Authorization: Bearer <token>`。
 所有请求（含登录/初始化）还应携带稳定的客户端设备标识 `X-Device-Key: <client-generated-uuid>`；服务端据此识别设备，**不使用可编辑的设备名称**。缺失时回退到 UA+IP 严格匹配。
-设备管理接口（列表/重命名/撤销/审批/拒绝）额外要求 `X-MFA-Token`；一次性授权码审批（`/api/devices/requests/code`）除外，它是新设备 bootstrap 流程。
+管理界面相关接口（设备管理、设置读写、密码修改、TOTP/Passkey 注册、日志/审计/存储统计/系统信息/诊断）额外要求 `X-MFA-Token`。登录只需用户名与密码：TOTP/Passkey **不参与登录**，仅用于 `/api/auth/mfa/verify` 进入管理界面的二次验证。注意：由于登录只需密码，因子注册/替换端点也必须受 MFA 门禁保护，否则攻击者可用密码替换 TOTP 或注册自己的 Passkey 再自行签发管理令牌；尚未设置任何因子时，初始化/登录下发的 bootstrap 令牌也是合法的 MFA 令牌，可用于首次注册。
 错误响应统一：`{ "error": { "code": "STRING_CODE", "message": "..." } }`，HTTP 状态码语义化。
 时间统一 RFC3339（UTC）。分页用游标：`?cursor=<opaque>&limit=<n>`，返回 `{ items: [...], nextCursor: string|null }`。
 
@@ -10,8 +10,8 @@
 | 方法 | 路径 | 说明 | 请求体 | 响应 |
 |---|---|---|---|---|
 | GET | /api/auth/status | 是否已初始化 | - | `{ initialized: bool, lanOnly: bool }` |
-| POST | /api/auth/init | 首次初始化（仅局域网），创建唯一管理员 | `{ username, password, deviceName?, policy? }` | `{ token, user, device }`；初始化后入口关闭 |
-| POST | /api/auth/login | 密码登录 | `{ username, password, deviceName?, totp? }` | `{ token?, user, device, mfaRequired?: "totp"\|"passkey" }` |
+| POST | /api/auth/init | 首次初始化（仅局域网），创建唯一管理员 | `{ username, password, deviceName? }`（旧客户端的 `policy` 字段忽略） | `{ token, user, device, mfaToken? }`；初始化后入口关闭 |
+| POST | /api/auth/login | 密码登录（**只需密码，无二次验证、无设备审批**） | `{ username, password, deviceName?, ttlDays? }`（旧客户端的 `totp` 字段忽略） | `{ token, user, device, mfaToken? }`；`mfaToken` 仅在尚未设置二次因子时作为管理界面 bootstrap 令牌下发 |
 | POST | /api/auth/logout | 主动退出当前会话 | - | `{}` |
 | GET | /api/auth/me | 当前用户与设备 | - | `{ user, device, settings, mfaValid }`（`mfaValid` 表示请求携带的 `X-MFA-Token` 是否仍有效；前端据此决定是否显示管理界面二次验证门禁，不再仅凭本地是否有令牌判断） |
 | POST | /api/auth/refresh | 刷新令牌 | - | `{ token }` |
@@ -29,10 +29,12 @@
 | GET | /api/devices | 设备列表 |
 | PATCH | /api/devices/:id | 重命名 `{ name }` |
 | POST | /api/devices/:id/revoke | 远程撤销/退出 |
-| GET | /api/devices/requests | 待审批新设备列表 |
-| POST | /api/devices/requests/:id/approve | 批准 `{ }` |
-| POST | /api/devices/requests/:id/reject | 拒绝 |
-| POST | /api/devices/requests/code | 用一次性码授权 `{ code }` |
+| GET | /api/devices/requests | 待审批新设备列表（保留兼容；新登录不再产生待审批请求） |
+| POST | /api/devices/requests/:id/approve | 批准 `{ }`（保留兼容） |
+| POST | /api/devices/requests/:id/reject | 拒绝（保留兼容） |
+| POST | /api/devices/requests/code | 用一次性码授权 `{ code }`（保留兼容） |
+
+新设备凭正确密码登录即自动授权并获得会话；设备仍可在管理界面重命名或远程撤销（撤销后其所有会话立即失效）。
 
 ## 消息
 | 方法 | 路径 | 说明 |
@@ -124,7 +126,7 @@ Attachment 结构：
 | GET | /api/settings/security | 安全设置 |
 | POST | /api/settings/password | `{ oldPassword, newPassword }` |
 
-## 日志 / 审计 / 存储 / 诊断
+## 日志 / 审计 / 存储 / 诊断（均需 `X-MFA-Token`）
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | /api/logs | `type(app\|upload\|clean\|error\|security)` |

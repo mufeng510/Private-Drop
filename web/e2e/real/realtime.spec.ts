@@ -7,8 +7,8 @@ test('a message sent on device A appears immediately on device B', async ({ brow
 
   const ctxA = await browser.newContext();
   const ctxB = await browser.newContext();
-  // Distinct device keys are essential: with approval policy a reused key would
-  // be treated as the same device. The instance uses policy=open.
+  // Distinct device keys are essential: each browser context must be its own
+  // device, otherwise both contexts would share a single device identity.
   await injectSession(ctxA, admin);
   await injectSession(ctxB, second);
 

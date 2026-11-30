@@ -3,11 +3,11 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { authApi } from '../api/auth';
 import { errorMessage, ApiError } from '../api/client';
-import type { AuthStatus, DevicePolicy } from '../api/types';
+import type { AuthStatus } from '../api/types';
 import { useAuthStore } from '../store/auth';
 import { useUiStore } from '../store/ui';
 import { finishLogin } from '../authFlow';
-import { Button, Field, TextInput, inputClass } from '../components/ui/primitives';
+import { Button, Field, TextInput } from '../components/ui/primitives';
 import { Icon } from '../components/ui/Icon';
 
 export function InitPage() {
@@ -21,7 +21,6 @@ export function InitPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [deviceName, setDeviceName] = useState('');
-  const [policy, setPolicy] = useState<DevicePolicy>('approval');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -45,7 +44,7 @@ export function InitPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      const res = await authApi.init({ username: username.trim(), password, deviceName: deviceName.trim() || undefined, policy });
+      const res = await authApi.init({ username: username.trim(), password, deviceName: deviceName.trim() || undefined });
       await finishLogin(res.token, res.user, res.device, res.mfaToken);
       navigate('/', { replace: true });
     } catch (err) {
@@ -78,13 +77,6 @@ export function InitPage() {
           </Field>
           <Field label={t('auth.deviceName')}>
             <TextInput value={deviceName} onChange={(e) => setDeviceName(e.target.value)} placeholder={t('auth.deviceNamePlaceholder')} />
-          </Field>
-          <Field label={t('auth.initPolicy')}>
-            <select value={policy} onChange={(e) => setPolicy(e.target.value as DevicePolicy)} className={inputClass}>
-              <option value="open">{t('admin.policyOpen')}</option>
-              <option value="whitelist">{t('admin.policyWhitelist')}</option>
-              <option value="approval">{t('admin.policyApproval')}</option>
-            </select>
           </Field>
           <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">{t('auth.lanOnlyNote')}</p>
           <Button type="submit" variant="primary" loading={busy} className="w-full">{t('auth.initButton')}</Button>

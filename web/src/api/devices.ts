@@ -2,8 +2,8 @@ import { request } from './client';
 import type { Device, DeviceRequest } from './types';
 
 // Device administration is an admin action and requires secondary verification.
-// approveByCode is intentionally exempt: it is the new-device bootstrap flow
-// used from the login screen before any admin grant exists.
+// Approval endpoints are kept for API compatibility; the UI no longer exposes a
+// new-device approval flow (any device can sign in with the password).
 interface ItemList<T> { items: T[] }
 
 export const devicesApi = {

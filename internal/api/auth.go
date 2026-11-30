@@ -63,29 +63,21 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		Username   string `json:"username"`
 		Password   string `json:"password"`
 		DeviceName string `json:"deviceName"`
-		TOTP       string `json:"totp"`
 		TTLDays    int    `json:"ttlDays"`
 	}
 	if err := auth.DecodeJSON(r, &body); err != nil {
 		badRequest(w, "invalid request body")
 		return
 	}
-	res, err := s.auth.Login(r.Context(), body.Username, body.Password, body.TOTP, body.DeviceName,
+	res, err := s.auth.Login(r.Context(), body.Username, body.Password, body.DeviceName,
 		r.UserAgent(), s.clientIP(r), body.TTLDays, r.Header.Get("X-Device-Key"))
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrRateLimited):
 			writeErr(w, 429, "RATE_LIMITED", "too many login attempts, try again later")
-		case errors.Is(err, auth.ErrMFARequired):
-			badRequest(w, "invalid TOTP code")
 		case errors.Is(err, auth.ErrInvalidCredentials):
 			unauthorized(w, "invalid username or password")
 		default:
-			var dar *auth.DeviceActionRequired
-			if errors.As(err, &dar) {
-				writeErr(w, 403, "DEVICE_APPROVAL_REQUIRED", err.Error())
-				return
-			}
 			serverErr(w, err)
 		}
 		return
@@ -226,14 +218,10 @@ func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 		serverErr(w, err)
 		return
 	}
-	dev, decision, err := s.auth.RegisterDevice(r.Context(), userID, "", r.UserAgent(), s.clientIP(r),
-		s.auth.Setting(r.Context(), "device_policy"), r.Header.Get("X-Device-Key"))
+	dev, err := s.auth.RegisterDevice(r.Context(), userID, "", r.UserAgent(), s.clientIP(r),
+		r.Header.Get("X-Device-Key"))
 	if err != nil {
 		serverErr(w, err)
-		return
-	}
-	if decision.Status != "allowed" {
-		writeErr(w, 403, "DEVICE_APPROVAL_REQUIRED", "device approval required")
 		return
 	}
 	token, err := s.auth.CreateSession(r.Context(), userID, dev.ID, s.auth.SessionTTLFromDays(r.Context(), body.TTLDays))

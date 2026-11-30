@@ -96,7 +96,7 @@
 - 初始化向导仅局域网可访问；完成后永久关闭，禁止公网抢注。
 - 所有 API（除初始化状态/登录）需鉴权；所有文件预览/下载/链接复制需鉴权且无公开永久链接。
 - WebRTC/WS 建连需校验会话令牌。
-- 登录速率限制；管理界面二次验证（Passkey 或 TOTP）。
+- 登录只需密码（速率限制保留），不再要求 TOTP，也不做新设备审批：任何设备凭密码即可登录。TOTP/Passkey 仅用于进入管理界面时的二次验证。
 - 严格 SSRF 防护（禁私网/环回/元数据/非法协议/DNS 重绑定/重定向绕过）。
 - 路径遍历防护：实体文件用 UUID 命名，不接受用户路径。
 - 日志不得泄露密码/令牌/TOTP 密钥/Passkey 私钥/文件内容。
@@ -125,6 +125,7 @@
 - **`v1.0.1`（2026-11-23）**：UI 交互修正版。代码随 `v1.0.1` 标签发布：复制按钮失败回退与提示、iOS 禁止输入框聚焦自动放大、消息流改为最新在下的聊天式布局、排序与批量控件移到输入框上方、移除移动端底部导航栏、标签数量改为不撑布局的角标。GHCR 镜像（`ghcr.io/mufeng510/private-drop`）发布时 `1.0.1` / `1.0` / `sha-6f67764` / `latest` 指向同一 manifest（version id 1619871453）；发布提交 `6f67764`。之后仅文档的 main 推送（如 `f4d6815`）会让 `latest` 跟进新 manifest，版本标签仍固定在 `6f67764` 的镜像上。GitHub Release：https://github.com/mufeng510/Private-Drop/releases/tag/v1.0.1 。两次 CI（main 45179757906、tag 45179803393）均 success，含真实后端 E2E 与 GHCR 推送。发布前本机实测：`go vet` / `go test ./...` / `go build ./...`、typecheck / lint / 25 单测 / build / mock E2E 17 / 真实后端 E2E 3 全通过。Watchtower 会自动拉取 `latest`。
 - **`v1.0.2`（2026-11-23）**：消息流末标记与多选按钮微调。聊天布局下「— 没有更早的消息了 —」（新增 `messages.noOlder`，中英双语）从底部移到顶部，与加载更多/加载动画同区；多选模式由大号文字按钮改为 36px 图标切换钮，手机上与排序按钮同行，`lg` 起展开文字且高度恒为 36px；排序按钮内边距略收窄。E2E 增至 19 条（新增末标记位置与多选按钮尺寸断言）。代码随标签 `v1.0.2` 发布，GHCR `1.0.2` / `1.0` 指向该版本镜像，`latest` 随 main 推送更新。发布前本机实测：`go vet` / `go test ./...` / `go build ./...`、typecheck / lint / 25 单测 / build / mock E2E 19 全通过。
 - 公网限制已按官方文档（2026）核实：Free/Pro 单请求 100 MB、Business 200 MB、Enterprise 自助最高 5 GB；分片上传仅绕过应用层限制，代理层限制与超时仍在（见 `docs/CLOUDFLARE.md`）。
+- **`v1.1.0`（2026-11-30）**：登录流程简化 + 管理界面门禁加固。登录改为只需密码（不再要求 TOTP、不再设备审批/白名单），任何设备凭密码即可登录；TOTP/Passkey 仅用于进入管理界面的二次验证。修复由此暴露的绕过：因子注册/替换与日志/审计/存储/系统接口改为 `wrapMFA`，bootstrap 令牌仍允许首次配置。无数据库迁移，旧 `device_policy` 键保留但不生效。本机实测：`gofmt`/`go vet`/`go test ./...`/`go build`、前端 typecheck/lint/25 单测/build/mock E2E 19、真实后端 E2E 3（全新数据目录）全通过。发布提交与 GHCR 标签待推送后补记。
 
 ## 12. 当前进度（审计后补全完成，2026-11-19 第二轮）
 - 首轮 0～6 阶段已交付；针对任务书逐节审计发现的缺口已完成第二轮补全，详见 `docs/TEST_REPORT.md`。
@@ -149,7 +150,11 @@
     - 复验（含标签修复）：typecheck / lint / 25 单测 / build / E2E 17 通过（新增 1 条标签布局回归），系统 Chrome 截图确认修复前后差异。
     - 消息流末标记与多选按钮优化（2026-11-23，本机实测）：聊天式布局下「— 没有更早的消息了 —」从消息流底部移到顶部（紧邻消息列表之前、置顶区之后），与「加载更多」哨兵同侧；文案新增 `messages.noOlder`（中英双语，i18n 键值一致性由测试保证）。多选模式由带文字的大号次要按钮改为 36px 方块图标切换钮，与大屏显示文字（`lg` 起展开，高度始终 36px）；排序按钮内边距略收窄，使两者在手机同一行显示。E2E 增至 19 条（新增末标记位置与多选按钮尺寸断言），typecheck / lint / 25 单测 / build 全通过，截图核对桌面与移动布局。
 
+- **登录验证简化（2026-11-30，本机实测）**：按用户确认的范围，登录改为密码单因子（无 TOTP、无设备审批），TOTP/Passkey 仅保留管理界面门禁。后端删除 `Login` 的 TOTP/审批分支、`RegisterDevice` 的 policy 参数；前端删除登录页 TOTP 与审批 UI、初始化向导设备策略、管理界面待审批卡片。新增后端测试 `TestNewDevicesAreAutomaticallyAuthorized`、`TestLoginSucceedsWithoutTOTPCodeWhenTOTPEnabled`，并让真实后端 E2E 的 TOTP 用例改为断言「密码登录直达应用 + 管理界面仍要求 TOTP」。本机实测全部通过：`gofmt -l .`（无输出）、`go vet ./...`、`go test -count=1 ./...`、`go build ./...`；`npm run typecheck`、`npm run lint`、`npm test -- --run`（25 通过）、`npm run build`、`npm run test:e2e`（19 通过）、`npm run test:e2e:real`（3 通过，全新数据目录 + 本地真实后端）。文档已同步：`docs/API_CONTRACT.md`、`docs/SECURITY.md`、`docs/CONFIGURATION.md`、README 中英、`INSTALL`/`PUBLIC_DEPLOY`/`CLOUDFLARE`/`TESTING`；`TEST_REPORT.md` 与 `FINAL_REPORT.md` 保留历史记录并加变更提示。
+- **只读审查后的安全加固（2026-11-30，本机实测）**：审查发现密码单因子登录使「写二次因子 / 读管理数据」端点暴露，已把 `totp/setup|enable`、`passkey/register/begin|finish`、`logs/audit/storage/system` 改为 `wrapMFA`，新增 `TestAdminActionsRequireMFAAfterPasswordOnlyLogin` 回归测试；真实 E2E 用例同步刷新因子注册后签发的 MFA 令牌。复验全部通过：`gofmt -l .`（无输出）、`go vet ./...`、`go test -count=1 ./...`、`go build ./...`、`npm run typecheck`/`lint`/`test -- --run`（25）/`build`、`npm run test:e2e:real`（3，全新数据目录）。`npm run test:e2e`（mock 19）在加固前已通过，加固未改前端业务代码，仅调整真实后端 E2E 用例。
+
 ## 13. 已知问题 / 未验证项
+- **设备撤销的自然后果（2026-11-30 登录简化后）**：新设备一律自动授权，且 `RegisterDevice` 只匹配 `revoked_at IS NULL` 的设备；因此被撤销的设备若再次输入正确密码，会作为"新设备"重新获得授权。这是"凭密码即可登录"设计的固有取舍（此前 `device_policy=open` 时同样如此）。若需要永久封禁某个设备标识，需后续单独实现"按 clientKey 拒绝"。
 - 已按只读安全审查修复：设备身份改用客户端生成的 `X-Device-Key`（名称不再作为身份，防止审批绕过）；撤销设备立即断开其 WebSocket；MFA 令牌按设备绑定并在登出/注册二次因子时撤销；设备管理接口加 MFA 门禁（一次性码审批除外）；初始化在事务内二次检查，消除并发抢注 TOCTOU。
 - 第二轮仍未验证：Passkey 真实验证器、TOTP 浏览器完整启用、双浏览器实时同步、真实 Tunnel 环境 LAN 判定、链接解析对真实站点抓取与 DNS 重绑定。
 - Passkey/WebAuthn 已实现并通过编译，但未使用真实验证器（硬件密钥/平台验证器）做端到端联调；TOTP 已实现但未在浏览器中走通完整启用流程。
@@ -170,3 +175,5 @@
 - **初始化 fail-closed**：带代理头（`X-Forwarded-For` / `CF-Connecting-IP` / `X-Real-IP`）且直接对端不在 `TRUSTED_PROXY_CIDRS` 的初始化请求一律 403，防止公网经 Tunnel 被误判为局域网而抢先初始化；仅有受信任代理时才用 XFF 判定真实 IP。
 - 业务包通过 `events.Sink` 接口发事件，避免 ws/api 循环依赖。
 - **MFA 门禁以服务端为准（2026-11-21 修复）**：前端不能仅凭 localStorage 里存在 `mfaToken` 就判定管理界面已解锁——该令牌 10 分钟过期，且登出/注册二次因子时服务端会撤销。`GET /api/auth/me` 增加 `mfaValid` 字段（校验请求携带的 MFA 令牌），前端 `setMe` 据此同步 `adminUnlocked` 并清除失效令牌；API 客户端收到 403 `MFA_REQUIRED` 时通过 `session.invalidateMfa()` 回调把界面打回验证门禁，且抑制误导性的 "secondary verification required" toast。注册 Passkey 后需用新断言 `mfaVerify` 重新换取令牌（服务端注册因子时会撤销旧令牌），与 TOTP 启用流程保持一致。
+- **登录验证简化（2026-11-30，用户明确选择「TOTP + 设备审批都去掉」）**：`Login` 删除 TOTP 校验与审批分支，密码正确即签发会话；`RegisterDevice` 去掉 policy 参数，新设备一律 `authorized=1`，不再写 `device_requests`、不发审批事件/通知；`device_policy` 从 `mutableSettings` 移除，旧 DB 键保留但不生效（未写迁移）。请求体中的旧 `totp` / `policy` 字段仍被忽略，兼容旧客户端。bootstrap MFA 逻辑保留：尚未设置二次因子时仍下发 24h 管理令牌，避免无法进入管理界面配置 TOTP/Passkey。审批相关 API 与 `LoginWithDevice` 保留兼容但前端不再暴露。教训：安全策略收紧/放宽都要先和用户确认范围，`TOTP at login` 与 `设备审批` 是两个独立机制，用户说的「二次验证」可能同时指两者。
+- **登录改密码单因子后必须收紧的边界（2026-11-30 只读审查发现并修复）**：原先 `totp/setup|enable`、`passkey/register/begin|finish` 与日志/审计/存储/系统端点只有 `withAuth`。改动前密码单拿不到会话，改动后可用密码登录→替换 TOTP/注册自己的 Passkey→自行 `mfaVerify` 签发管理令牌，绕过门禁。已把这些端点改为 `wrapMFA`（bootstrap 令牌也能通过，首次注册不受影响）；`/api/auth/mfa/verify` 保持 auth-only。`completion_test.go` 的存储统计用例随之改用带 MFA 头的请求。教训：放宽登录因子时，必须同步盘点所有「写安全配置/读管理数据」的端点，它们的保护原先隐含依赖登录侧的二次验证。

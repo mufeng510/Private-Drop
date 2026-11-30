@@ -13,7 +13,7 @@ A **single-user private message drop** for your personal NAS. Open a web page an
 - File manager: auto categories, tags, search, filters, preview, authenticated single-file and ZIP downloads
 - SHA-256 deduplication (one physical copy) with reference counting — deleting a message never removes a file still referenced elsewhere
 - 30-day default retention, favorites never expire, recycle bin, pinning, bulk actions
-- Password / TOTP / Passkey, device management and new-device approval, step-up verification for admin UI
+- Password-only login on any device (no second factor or device approval); TOTP / Passkey only for step-up verification when entering the admin UI
 - Chinese & English UI, PWA (add to home screen), keyboard shortcuts, notification center, logs and audit trail
 - Single container: one Go binary (frontend embedded) + SQLite, non-root, data mounted separately
 
@@ -47,7 +47,7 @@ docker compose ps && docker compose logs -f
 ## First-time setup
 
 1. Open `http://<NAS-LAN-IP>:8088` **from a device on your LAN** (default port 8088; the container always listens on 8080).
-2. The setup wizard creates the one and only admin account. Pick a strong password, name the device and configure the initial security options.
+2. The setup wizard creates the one and only admin account. Pick a strong password and name the device.
 3. After setup the wizard is **permanently disabled** — no second account can be created, and public visitors cannot register first.
 4. Strongly recommended: enable TOTP or Passkey and step-up verification for the admin UI right away.
 

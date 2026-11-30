@@ -257,7 +257,7 @@ func TestTagsAndFileBulkHTTP(t *testing.T) {
 	d, cfg := testutil.NewDB(t)
 	srv := api.New(d, cfg)
 	h := srv.Handler()
-	token := initAdmin(t, h)
+	token, mfaToken := initAdminWithMFA(t, h)
 
 	// Create a tag.
 	w := doReq(h, "POST", "/api/tags", `{"name":"important","color":"#f00","icon":"star"}`, token, "127.0.0.1:1234")
@@ -326,7 +326,7 @@ func TestTagsAndFileBulkHTTP(t *testing.T) {
 	}
 
 	// Storage stats expose real warnings + suggestions + upload summary.
-	w = doReq(h, "GET", "/api/storage/stats", "", token, "127.0.0.1:1234")
+	w = doReqMFA(h, "GET", "/api/storage/stats", "", token, mfaToken, "127.0.0.1:1234")
 	var stats struct {
 		Warnings      []string       `json:"warnings"`
 		Suggestions   []string       `json:"suggestions"`

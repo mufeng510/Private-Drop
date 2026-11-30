@@ -25,6 +25,11 @@ export async function api(path: string, init: RequestInit = {}): Promise<Record<
 
 let ready: Session | undefined;
 
+/** Refresh the cached admin grant after enrolling a factor revokes the old one. */
+export function setReadyMfa(mfaToken: string): void {
+  if (ready) ready.mfaToken = mfaToken;
+}
+
 /** Idempotent first-run setup: initialize once, then log in with a fresh device. */
 export async function ensureAdmin(): Promise<Session> {
   if (ready) return ready;
@@ -33,7 +38,7 @@ export async function ensureAdmin(): Promise<Session> {
     await api('/api/auth/init', {
       method: 'POST',
       headers: { 'X-Device-Key': newKey() },
-      body: JSON.stringify({ username: USERNAME, password: PASSWORD, deviceName: 'E2E Admin', policy: 'open' }),
+      body: JSON.stringify({ username: USERNAME, password: PASSWORD, deviceName: 'E2E Admin' }),
     });
   }
   const deviceKey = newKey();
@@ -42,8 +47,11 @@ export async function ensureAdmin(): Promise<Session> {
     headers: { 'X-Device-Key': deviceKey },
     body: JSON.stringify({ username: USERNAME, password: PASSWORD, deviceName: 'E2E Admin Browser' }),
   });
-  // Once a second factor exists, login withholds the bootstrap MFA grant and
-  // returns mfaRequired. Tests that need admin access verify via TOTP/passkey.
+  // Password alone is enough to sign in. Once a second factor is enrolled the
+  // login response carries no bootstrap MFA grant, so tests that need admin
+  // access must unlock it separately via /api/auth/mfa/verify. Enrolling a
+  // factor is itself MFA-gated; the bootstrap grant from init covers the first
+  // enrollment, and later specs refresh it after their own enrollment.
   ready = { token: String(res.token || ''), mfaToken: String(res.mfaToken || ''), deviceKey };
   return ready;
 }
