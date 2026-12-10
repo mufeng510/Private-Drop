@@ -3,7 +3,7 @@ module private-drop
 go 1.27.2
 
 require (
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/google/uuid v1.6.0
 	github.com/pquerna/otp v1.5.0
